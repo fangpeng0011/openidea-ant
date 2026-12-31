@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="hello-ant-common">
+  <target name="version" description="Print the Java and Ant versions">
+    <echo message="Java ${java.version}, Ant ${ant.version}, project ${ant.project.name}"/>
+  </target>
+</project>

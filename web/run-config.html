@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ant Build</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: var(--openidea-font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+        font-size: var(--openidea-font-size, 13px);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 2px 0 10px;
+        background: var(--openidea-bg, transparent);
+        color: var(--openidea-fg, #1f2328);
+      }
+      .form { display: flex; flex-direction: column; gap: 10px; }
+      .row { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; align-items: start; }
+      label.field-label { padding-top: 4px; color: var(--openidea-fg-muted, #6e7781); text-align: right; }
+      input[type="text"], textarea {
+        width: 100%;
+        font: inherit;
+        font-family: var(--openidea-font-mono, ui-monospace, Consolas, monospace);
+        color: var(--openidea-fg, inherit);
+        background: var(--openidea-bg-input, transparent);
+        border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.35));
+        border-radius: 5px;
+        padding: 4px 7px;
+        outline: none;
+      }
+      input[type="text"]:focus, textarea:focus { border-color: var(--openidea-accent, #3574f0); }
+      input.invalid { border-color: var(--openidea-danger, #e5484d); }
+      textarea { resize: vertical; min-height: 68px; line-height: 1.4; }
+      .hint { color: var(--openidea-fg-muted, #6e7781); font-size: 11px; line-height: 1.35; margin-top: 3px; }
+      .error { color: var(--openidea-danger, #e5484d); font-size: 11px; margin-top: 3px; }
+      .checks { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 4px; }
+      .checks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+      .preview {
+        margin-left: 150px;
+        padding: 7px 9px;
+        border-radius: 5px;
+        background: var(--openidea-bg-elevated, rgba(128, 128, 128, 0.08));
+        color: var(--openidea-fg-muted, #6e7781);
+        font-family: var(--openidea-font-mono, ui-monospace, Consolas, monospace);
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .warning { color: var(--openidea-warning, #b58900); }
+    </style>
+  </head>
+  <body>
+    <div class="form">
+      <div class="row">
+        <label class="field-label" for="buildFile">Build file</label>
+        <div>
+          <input id="buildFile" type="text" spellcheck="false" placeholder="build.xml" />
+          <div class="hint">Project-relative path, for example build.xml or module/build.xml.</div>
+          <div class="error" id="buildFileError" hidden></div>
+        </div>
+      </div>
+      <div class="row">
+        <label class="field-label" for="targets">Targets</label>
+        <div>
+          <input id="targets" type="text" spellcheck="false" placeholder="Leave empty for the default target" />
+          <div class="hint">Separate targets with spaces or commas. They run in the order written.</div>
+        </div>
+      </div>
+      <div class="row">
+        <label class="field-label" for="properties">Properties</label>
+        <div>
+          <textarea id="properties" spellcheck="false" placeholder="name=value (one per line)"></textarea>
+          <div class="hint">Each line becomes <code>-Dname=value</code>. Blank lines and lines starting with # are ignored.</div>
+        </div>
+      </div>
+      <div class="row">
+        <label class="field-label" for="jvmArgs">JVM options</label>
+        <div>
+          <input id="jvmArgs" type="text" spellcheck="false" placeholder="-Xmx512m -Dfile.encoding=UTF-8" />
+          <div class="hint">Passed to Ant's JVM through the <code>ANT_OPTS</code> environment variable (for example <code>-Xmx512m -Dfile.encoding=UTF-8</code>). A leading <code>-J</code> is accepted and stripped.</div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="field-label">Ant options</span>
+        <div class="checks">
+          <label><input type="checkbox" id="verbose" /> Verbose</label>
+          <label><input type="checkbox" id="debug" /> Debug</label>
+          <label><input type="checkbox" id="quiet" /> Quiet</label>
+          <label><input type="checkbox" id="keepGoing" /> Keep going</label>
+          <label><input type="checkbox" id="emacs" /> Emacs mode</label>
+        </div>
+      </div>
+      <div class="row">
+        <span class="field-label">Command line</span>
+        <div class="preview" id="preview">ant -f build.xml</div>
+      </div>
+      <div class="row" id="noBridge" hidden>
+        <span></span>
+        <div class="warning">This page only works inside OpenIDEA's Run/Debug Configurations dialog.</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var bridge = window.openidea && window.openidea.runConfig;
+        if (!bridge) { document.getElementById("noBridge").hidden = false; return; }
+
+        function applyTheme() {
+          try {
+            var theme = window.openidea && window.openidea.theme;
+            if (theme && theme.vars) {
+              for (var key in theme.vars) {
+                if (key.indexOf("--") === 0) document.documentElement.style.setProperty(key, String(theme.vars[key]));
+              }
+            }
+          } catch (e) {}
+        }
+        applyTheme();
+        try { if (window.openidea.onThemeChange) window.openidea.onThemeChange(applyTheme); } catch (e) {}
+
+        var el = function (id) { return document.getElementById(id); };
+        var state = { buildFile: "build.xml", targets: "", properties: "", jvmArgs: "", options: [], env: {} };
+        var timer = null;
+        var lastSignature = null;
+        var autoName = "";
+
+        function splitTokens(text) {
+          var out = [];
+          var re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+          var m;
+          while ((m = re.exec(text))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+          return out;
+        }
+
+        function fromSnapshot(snap) {
+          if (!snap) return;
+          state.env = {};
+          if (snap.env && typeof snap.env === "object" && !Array.isArray(snap.env)) {
+            for (var envKey in snap.env) {
+              if (Object.prototype.hasOwnProperty.call(snap.env, envKey)) state.env[envKey] = String(snap.env[envKey]);
+            }
+          }
+          var storedAntOpts = state.env.ANT_OPTS || "";
+          var p = snap.params || {};
+          var hasParams = p.buildFile !== undefined || p.targets !== undefined || p.properties !== undefined || p.jvmArgs !== undefined || p.options !== undefined;
+          if (hasParams) {
+            state.buildFile = p.buildFile || "build.xml";
+            state.targets = p.targets || "";
+            state.properties = p.properties || "";
+            state.jvmArgs = p.jvmArgs !== undefined ? (p.jvmArgs || "") : storedAntOpts;
+            state.options = (p.options || "").split(/\s+/).filter(Boolean);
+            return;
+          }
+          var next = { buildFile: "build.xml", targets: [], properties: [], jvmArgs: splitTokens(storedAntOpts), options: [] };
+          var args = Array.isArray(snap.args) ? snap.args.slice() : [];
+          for (var i = 0; i < args.length; i++) {
+            var arg = args[i];
+            if ((arg === "-f" || arg === "-file" || arg === "-buildfile") && i + 1 < args.length) {
+              next.buildFile = args[++i];
+            } else if (arg === "-verbose" || arg === "-debug" || arg === "-quiet" || arg === "-keep-going" || arg === "-emacs") {
+              next.options.push(arg.slice(1));
+            } else if (arg.indexOf("-D") === 0) {
+              next.properties.push(arg.slice(2));
+            } else if (arg.indexOf("-J") === 0) {
+              next.jvmArgs.push(arg.slice(2));
+            } else if (arg.charAt(0) !== "-") {
+              next.targets.push(arg);
+            }
+          }
+          state.buildFile = next.buildFile;
+          state.targets = next.targets.join(" ");
+          state.properties = next.properties.join("\n");
+          state.jvmArgs = next.jvmArgs.join(" ");
+          state.options = next.options;
+        }
+
+        function toInputs() {
+          el("buildFile").value = state.buildFile;
+          el("targets").value = state.targets;
+          el("properties").value = state.properties;
+          el("jvmArgs").value = state.jvmArgs;
+          el("verbose").checked = state.options.indexOf("verbose") >= 0;
+          el("debug").checked = state.options.indexOf("debug") >= 0;
+          el("quiet").checked = state.options.indexOf("quiet") >= 0;
+          el("keepGoing").checked = state.options.indexOf("keep-going") >= 0;
+          el("emacs").checked = state.options.indexOf("emacs") >= 0;
+        }
+
+        function fromInputs() {
+          state.buildFile = el("buildFile").value.trim();
+          state.targets = el("targets").value;
+          state.properties = el("properties").value;
+          state.jvmArgs = el("jvmArgs").value;
+          state.options = [];
+          ["verbose", "debug", "quiet", "keep-going", "emacs"].forEach(function (name) {
+            var id = name === "keep-going" ? "keepGoing" : name;
+            if (el(id).checked) state.options.push(name);
+          });
+        }
+
+        function composeArgs() {
+          var args = [];
+          state.options.forEach(function (option) { args.push("-" + option); });
+          if (state.buildFile) args.push("-f", state.buildFile);
+          state.properties.split(/\r?\n/).forEach(function (line) {
+            var trimmed = line.trim();
+            if (!trimmed || trimmed.charAt(0) === "#") return;
+            if (trimmed.indexOf("-D") === 0) trimmed = trimmed.slice(2);
+            if (!trimmed) return;
+            args.push(trimmed.indexOf("=") >= 0 ? "-D" + trimmed : "-D" + trimmed + "=");
+          });
+          state.targets.split(/[\s,]+/).forEach(function (target) {
+            if (target) args.push(target);
+          });
+          return args;
+        }
+
+        function composeJvmOptions() {
+          return splitTokens(state.jvmArgs).map(function (token) {
+            return token.indexOf("-J") === 0 ? token.slice(2) : token;
+          }).filter(function (token) { return !!token; });
+        }
+
+        function quoteOption(token) {
+          return /\s/.test(token) ? '"' + token.replace(/"/g, '\\"') + '"' : token;
+        }
+
+        function composeEnv() {
+          var env = {};
+          for (var key in state.env) {
+            if (Object.prototype.hasOwnProperty.call(state.env, key)) env[key] = state.env[key];
+          }
+          var options = composeJvmOptions();
+          if (options.length) env.ANT_OPTS = options.map(quoteOption).join(" ");
+          else delete env.ANT_OPTS;
+          return env;
+        }
+
+        function previewText(args) {
+          var env = composeEnv();
+          var prefix = env.ANT_OPTS ? "ANT_OPTS=" + JSON.stringify(env.ANT_OPTS) + " " : "";
+          return prefix + "ant " + args.map(function (a) { return /\s/.test(a) ? JSON.stringify(a) : a; }).join(" ");
+        }
+
+        function validate() {
+          var errors = {};
+          if (!state.buildFile) errors.buildFile = "Build file is required";
+          var errorBox = el("buildFileError");
+          if (errors.buildFile) {
+            errorBox.textContent = errors.buildFile;
+            errorBox.hidden = false;
+            el("buildFile").classList.add("invalid");
+          } else {
+            errorBox.hidden = true;
+            el("buildFile").classList.remove("invalid");
+          }
+          return errors;
+        }
+
+        async function flush() {
+          if (timer !== null) { clearTimeout(timer); timer = null; }
+          fromInputs();
+          var args = composeArgs();
+          var error = validate();
+          try { await bridge.setErrors(error); } catch (e) {}
+          el("preview").textContent = previewText(args);
+          if (Object.keys(error).length) return;
+          var patch = {
+            args: args,
+            env: composeEnv(),
+            params: {
+              buildFile: state.buildFile,
+              targets: state.targets,
+              properties: state.properties,
+              jvmArgs: state.jvmArgs,
+              options: state.options.join(" ")
+            }
+          };
+          try {
+            var current = await bridge.get();
+            var name = (current && current.name) || "";
+            if (name !== autoName && (name === "" || name === "Unnamed" || name.indexOf("Ant: ") === 0)) {
+              autoName = "Ant: " + state.buildFile;
+              patch.name = autoName;
+            }
+          } catch (e) {}
+          lastSignature = JSON.stringify([args, composeEnv().ANT_OPTS || ""]);
+          try { await bridge.patch(patch); } catch (e) {}
+        }
+
+        function schedule() {
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(flush, 140);
+        }
+
+        ["buildFile", "targets", "properties", "jvmArgs"].forEach(function (id) {
+          var node = el(id);
+          node.addEventListener("input", schedule);
+          node.addEventListener("change", schedule);
+          node.addEventListener("blur", flush);
+        });
+        ["verbose", "debug", "quiet", "keepGoing", "emacs"].forEach(function (id) {
+          el(id).addEventListener("change", flush);
+        });
+        document.addEventListener("focusout", function (event) {
+          if (event.target && /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) setTimeout(flush, 0);
+        });
+        window.addEventListener("beforeunload", function () { if (timer !== null) { clearTimeout(timer); timer = null; flush(); } });
+
+        try {
+          bridge.onChange(function (snap) {
+            if (!snap || !Array.isArray(snap.args)) return;
+            var envOpts = snap.env && typeof snap.env.ANT_OPTS === "string" ? snap.env.ANT_OPTS : "";
+            var signature = JSON.stringify([snap.args, envOpts]);
+            if (signature !== lastSignature) {
+              fromSnapshot(snap);
+              toInputs();
+              var composed = composeArgs();
+              el("preview").textContent = previewText(composed);
+            }
+          });
+        } catch (e) {}
+
+        Promise.resolve(bridge.get()).then(function (snap) {
+          fromSnapshot(snap);
+          toInputs();
+          var args = composeArgs();
+          el("preview").textContent = previewText(args);
+          // Store the normalized form once so the configuration has a useful name and params.
+          flush();
+        }).catch(function (e) {
+          el("noBridge").hidden = false;
+        });
+      })();
+    </script>
+  </body>
+</html>

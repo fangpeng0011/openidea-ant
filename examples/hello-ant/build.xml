@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="hello-ant" default="dist" basedir=".">
+  <property file="build.properties"/>
+  <property name="src.dir" value="src"/>
+  <property name="build.dir" value="${basedir}/build"/>
+  <property name="classes.dir" value="${build.dir}/classes"/>
+  <property name="dist.dir" value="${basedir}/${dist.dirname}"/>
+
+  <import file="${modules.dir}/common.xml"/>
+  <taskdef resource="com/example/antlib.xml" classpath="lib/demo-antlib.jar"/>
+
+  <macrodef name="announce">
+    <attribute name="text" description="Message to print"/>
+    <sequential>
+      <echo message="@{text}"/>
+    </sequential>
+  </macrodef>
+
+  <target name="clean" description="Delete build output">
+    <delete dir="${build.dir}"/>
+    <delete dir="${dist.dir}"/>
+  </target>
+
+  <target name="compile" depends="clean" description="Compile Java sources">
+    <mkdir dir="${classes.dir}"/>
+    <javac srcdir="${src.dir}" destdir="${classes.dir}"/>
+  </target>
+
+  <target name="dist" depends="compile" description="Package the jar">
+    <mkdir dir="${dist.dir}"/>
+    <jar destfile="${dist.dir}/hello.jar" basedir="${classes.dir}"/>
+  </target>
+
+  <target name="run" depends="dist" description="Run the demo">
+    <java classname="Hello" classpath="${dist.dir}/hello.jar"/>
+  </target>
+
+  <target name="notice" description="Print the application name">
+    <announce text="Building ${app.name}"/>
+  </target>
+
+  <target name="antlib-demo" description="Invoke a macro defined in an Antlib jar">
+    <bundle dest="${dist.dir}/hello.jar"/>
+  </target>
+
+  <target name="all" depends="compile,dist" description="Build everything"/>
+</project>

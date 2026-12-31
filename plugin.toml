@@ -1,0 +1,189 @@
+id = "xbpro.ant"
+name = "Ant"
+version = "0.1.4"
+description = "Ant build tool integration for OpenIDEA, inspired by JetBrains IDEA's Ant plugin (independent implementation, not affiliated with JetBrains): an Ant tool window with build files, targets, filters and meta targets; Build File Properties dialog; Ant Build run configurations and per-target launch configurations; rename refactoring; Antlib jar task discovery; condition evaluation and Ant property dumps; completion, navigation, diagnostics and documentation."
+authors = ["fangpeng0011"]
+homepage = "https://github.com/fangpeng0011/openidea-ant"
+license = "Apache-2.0"
+categories = ["tools"]
+icon = "icon.svg"
+change-notes = "0.1.4 — First public release under publisher xbpro. An independent implementation inspired by JetBrains IDEA's Ant plugin (not affiliated with JetBrains), including .idea/ant.xml import, project XML file picker, per-target launch configurations, and Ant tool window fixes. 0.1.3 — Enable dynamic run configurations when a project's Ant files are recorded in .idea/ant.xml or named build-idea.xml. 0.1.2 — Export one launch configuration per Ant target. 0.1.1 — Import build files from .idea/ant.xml, never treat .idea/ant.xml as an Ant build file, and repair legacy state."
+engines.openidea = "^1.27"
+wasm = "dist/plugin.wasm"
+activation = ["on-language:xml", "on-view:ant", "on-event:files-changed", "on-event:file-opened"]
+
+[capabilities]
+required = ["project.read", "process:ant", "events", "storage"]
+
+[capabilities.reasons]
+"project.read" = "Finds and reads Ant build files in the project to list their targets, open them and complete target names."
+"process:ant" = "High-risk process permission: runs user-selected Ant targets and evaluates build file properties with a temporary wrapper, using the user-approved Ant executable pinned by path and hash. No network access or arbitrary shell commands."
+"events" = "Refreshes the Ant tool window when build files or properties change."
+"storage" = "Remembers the project's Ant build files, meta targets, and per-file properties, target filters and execution settings."
+
+[[contributes.views]]
+id = "ant"
+title = "Ant"
+icon = "icon.svg"
+location = "right"
+
+[[contributes.commands]]
+id = "refresh"
+title = "Ant: Refresh Build Files"
+category = "Ant"
+
+[[contributes.commands]]
+id = "run-target"
+title = "Ant: Run Target"
+category = "Ant"
+
+[[contributes.commands]]
+id = "run-default"
+title = "Ant: Run Default Target"
+category = "Ant"
+
+[[contributes.commands]]
+id = "open-build-file"
+title = "Ant: Open Build File"
+category = "Ant"
+
+[[contributes.commands]]
+id = "show-tool-window"
+title = "Ant: Show Ant Tool Window"
+category = "Ant"
+
+[[contributes.commands]]
+id = "add-build-file"
+title = "Ant: Add Ant Build File…"
+category = "Ant"
+
+[[contributes.commands]]
+id = "add-current-file"
+title = "Ant: Add Current File as Ant Build File"
+category = "Ant"
+
+[[contributes.commands]]
+id = "remove-build-file"
+title = "Ant: Remove Build File"
+category = "Ant"
+
+[[contributes.commands]]
+id = "edit-build-properties"
+title = "Ant: Edit Build File Properties…"
+category = "Ant"
+
+[[contributes.commands]]
+id = "refresh-evaluated-properties"
+title = "Ant: Refresh Evaluated Properties"
+category = "Ant"
+
+[[contributes.commands]]
+id = "create-meta-target"
+title = "Ant: Create Meta Target…"
+category = "Ant"
+
+[[contributes.commands]]
+id = "remove-meta-target"
+title = "Ant: Remove Meta Target"
+category = "Ant"
+
+[[contributes.commands]]
+id = "toggle-filter"
+title = "Ant: Toggle Target Filter"
+category = "Ant"
+
+[[contributes.commands]]
+id = "gutter-run-target"
+title = "Ant: Run Target from Gutter"
+category = "Ant"
+hidden = true
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "add-current-file"
+when = "editorLangId == xml"
+
+[[contributes.menus]]
+menu = "projectView.context"
+command = "add-build-file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "run-target"
+when = "viewItemKind == target || viewItemKind == meta"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "run-default"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "open-build-file"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "edit-build-properties"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "refresh-evaluated-properties"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "create-meta-target"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "remove-build-file"
+when = "viewItemKind == target || viewItemKind == file"
+
+[[contributes.menus]]
+menu = "viewItem.context"
+view = "ant"
+command = "remove-meta-target"
+when = "viewItemKind == meta"
+
+[[contributes.providers]]
+kinds = ["completion", "definition", "hover", "code-actions", "gutter-actions", "rename"]
+languages = ["xml"]
+
+[[contributes.providers]]
+kinds = ["diagnostics"]
+languages = ["xml"]
+
+[[contributes.runConfigurations]]
+files = ["build.xml", "ant.xml", "build-ant.xml", "build-idea.xml", ".idea/ant.xml"]
+
+[[contributes.runConfigTypes]]
+id = "ant-build"
+label = "Ant Build"
+description = "Run an Apache Ant build file with targets and -D properties"
+group = "Build Tools"
+icon = "icon.svg"
+web = "web/run-config.html"
+layout = "embedded"
+height = 520
+command = "ant"
+ownsWorkingDirectory = true
+ownsEnvironment = false
+ownsBeforeLaunch = false
+defaults = { buildFile = "build.xml", targets = "", properties = "", jvmArgs = "", options = "" }
+
+[[contributes.dialogs]]
+id = "ant-build-properties"
+title = "Ant Build File Properties"
+web = "web/build-properties.html"
+width = 760
+height = 600
